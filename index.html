@@ -462,23 +462,63 @@ function applyAllPurchases(){getPurchases().forEach(applyPurchase);}
 function showShopNotif(msg,c='#39ff14'){const el=document.getElementById('shopNotif');el.textContent=msg;el.style.color=c;setTimeout(()=>{if(el.textContent===msg)el.textContent='';},2500);}
 function showHiddenItems(){localStorage.setItem('ja_hidden_unlocked','1');renderShop();}
 
+// ── EQUIP SYSTEM
+// Style items that can be equipped/unequipped
+const STYLE_ITEMS=['matrix_theme','synthwave','rainbow','dark_bg','neon_overdrive','golden_ui','psychedelic','matrix_rain','retro_mode','big_head','snow_mode','fireflies'];
+function getEquipped(){return JSON.parse(localStorage.getItem('ja_equipped')||'[]');}
+function isEquipped(id){return getEquipped().includes(id);}
+function equipItem(id){
+  const eq=getEquipped();
+  if(!eq.includes(id)){eq.push(id);localStorage.setItem('ja_equipped',JSON.stringify(eq));}
+  applyPurchase(id);renderShop();showShopNotif('✅ EQUIPPED: '+id.replace(/_/g,' ').toUpperCase(),'#39ff14');
+}
+function unequipItem(id){
+  const eq=getEquipped().filter(i=>i!==id);localStorage.setItem('ja_equipped',JSON.stringify(eq));
+  // Reset styles and re-apply only equipped ones
+  resetAllStyles();eq.forEach(i=>applyPurchase(i));renderShop();showShopNotif('❌ UNEQUIPPED: '+id.replace(/_/g,' ').toUpperCase(),'#ff6b35');
+}
+function resetAllStyles(){
+  document.documentElement.style.setProperty('--neon-cyan','#00f5ff');
+  document.documentElement.style.setProperty('--neon-yellow','#ffe000');
+  document.documentElement.style.setProperty('--bg','#07080f');
+  document.documentElement.style.setProperty('--surface','#0d0f1c');
+  document.body.classList.remove('neon-overdrive','retro-mode','bighead');
+  document.getElementById('logoText').style.animation='logoGlow 3s ease-in-out infinite alternate';
+  if(!isEquipped('matrix_rain')&&matrixRunning){matrixRunning=false;cancelAnimationFrame(matrixAnim);document.getElementById('matrixCanvas').classList.remove('on');}
+  if(!isEquipped('snow_mode')&&snowActive){snowActive=false;document.querySelectorAll('.snowflake').forEach(e=>e.remove());}
+  if(!isEquipped('fireflies')&&fireflyActive){fireflyActive=false;document.querySelectorAll('.firefly').forEach(e=>e.remove());}
+}
+function applyAllEquipped(){getEquipped().forEach(id=>applyPurchase(id));}
+
 function renderShop(){
   updateCoinUI();const coins=getCoins();
   const hiddenUnlocked=localStorage.getItem('ja_hidden_unlocked')==='1';
   const visibleItems=SHOP_ITEMS.filter(i=>!i.hidden||hiddenUnlocked);
   document.getElementById('shopGrid').innerHTML=visibleItems.map(item=>{
     const owned=hasPurchased(item.id);const ok=coins>=item.cost;
-    const special=item.special?'border:1px solid #ffd700;background:linear-gradient(135deg,#12100a,#1a1500);box-shadow:0 0 18px rgba(255,215,0,0.12);':'';
-    const hidden=item.hidden?'class="shop-item'+(owned?' owned':'')+' hidden-item"':'class="shop-item'+(owned?' owned':'')+'"';
-    const nameColor=item.special?'color:#ffd700':item.hidden?'color:#ffd700':'';
+    const equipped=isEquipped(item.id);const isStyle=STYLE_ITEMS.includes(item.id);
+    const borderColor=item.special?'#ffd700':item.hidden?'rgba(255,215,0,.4)':equipped?'#39ff14':'';
+    const bg=item.special?'linear-gradient(135deg,#12100a,#1a1500)':item.hidden&&!owned?'linear-gradient(135deg,#120a00,#0d0f1c)':'';
+    const nameColor=item.special||item.hidden?'color:#ffd700':'';
     const costFmt=item.cost>=1000000?'🪙 1,000,000':item.cost>=1000?`🪙 ${item.cost.toLocaleString()}`:`🪙 ${item.cost}`;
-    const hiddenBadge=item.hidden&&!owned?'<div style="font-size:.38rem;color:#ffd700;font-family:\'Press Start 2P\',monospace;margin-bottom:.3rem">🔒 HIDDEN ITEM</div>':'';
-    return`<div ${hidden} style="${special}">
-      ${hiddenBadge}
+    const hiddenBadge=item.hidden&&!owned?`<div style="font-size:.38rem;color:#ffd700;font-family:'Press Start 2P',monospace;margin-bottom:.3rem">🔒 HIDDEN</div>`:'';
+    const equippedBadge=equipped?`<div style="font-size:.38rem;color:#39ff14;font-family:'Press Start 2P',monospace;margin-bottom:.2rem">✓ EQUIPPED</div>`:'';
+    let btn='';
+    if(owned&&isStyle){
+      btn=equipped
+        ?`<button class="shop-buy-btn" style="border-color:#ff6b35;color:#ff6b35" onclick="unequipItem('${item.id}')">⏏ UNEQUIP</button>`
+        :`<button class="shop-buy-btn" style="border-color:#39ff14;color:#39ff14" onclick="equipItem('${item.id}')">▶ EQUIP</button>`;
+    } else if(owned){
+      btn=`<button class="shop-buy-btn owned-btn" disabled>✓ OWNED</button>`;
+    } else {
+      btn=`<button class="shop-buy-btn" onclick="buyItem('${item.id}')"${!ok?' disabled':''}>${costFmt}</button>`;
+    }
+    return`<div class="shop-item${owned?' owned':''}" style="border-color:${borderColor};background:${bg}">
+      ${hiddenBadge}${equippedBadge}
       <div class="shop-item-icon">${item.icon}</div>
       <div class="shop-item-name" style="${nameColor}">${item.name}</div>
       <div class="shop-item-desc">${item.desc}</div>
-      ${owned?`<button class="shop-buy-btn owned-btn" disabled>✓ OWNED</button>`:`<button class="shop-buy-btn" onclick="buyItem('${item.id}')"${!ok?' disabled':''}>${costFmt}</button>`}
+      ${btn}
     </div>`;
   }).join('');
 }
@@ -503,14 +543,16 @@ const GH={flappy:'SPACE/TAP — FLAP',geo:'SPACE/TAP — JUMP',snake:'ARROWS/WAS
 
 function openGame(g){
   currentGame=g;
+  const ALL_SECTIONS=['canvasSection','mineSection','t2048Section','whackSection','asteroidsSection','tanksSection'];
   document.getElementById('modalTitle').textContent=GT[g]||g.toUpperCase();
   document.getElementById('modal').style.setProperty('--mc',GC[g]||'#ffd700');
   document.getElementById('modalOverlay').classList.add('open');
-  ['canvasSection','mineSection','t2048Section','whackSection','asteroidsSection'].forEach(id=>document.getElementById(id).style.display='none');
+  ALL_SECTIONS.forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   if(g==='mine'){document.getElementById('mineSection').style.display='block';initMine();}
   else if(g==='t2048'){document.getElementById('t2048Section').style.display='block';init2048();}
   else if(g==='whack'){document.getElementById('whackSection').style.display='block';initWhack();}
   else if(g==='asteroids'){document.getElementById('asteroidsSection').style.display='block';initAsteroids();}
+  else if(g==='tanks'){document.getElementById('tanksSection').style.display='block';initTanks();}
   else{
     document.getElementById('canvasSection').style.display='block';
     document.getElementById('controlsHint').textContent=GH[g]||'';
@@ -1161,29 +1203,6 @@ function devShowStats(){
   alert(`📊 JOSH ARCADE STATS\n\n🪙 Coins: ${coins.toLocaleString()}\n🛒 Items owned: ${p.length}/${SHOP_ITEMS.length}\n🎟️ Codes used: ${used.length}/${Object.keys(PROMO_CODES).length}\n💾 Save size: ${JSON.stringify(localStorage).length} bytes\n👑 VIP: ${p.includes('vip_crown')?'YES':'NO'}\n⚙️ Dev: ${p.includes('dev_features')?'YES':'NO'}`);
 }
 
-// ── FIX PROMO: add missing fx handlers (patch redeemPromo at runtime)
-const _origRedeem=redeemPromo;
-// These are handled inline in redeemPromo already, but snow/retro/bighead/firefly/confetti
-// were added to promo codes but fx wasn't handled - patch here:
-document.addEventListener('DOMContentLoaded',()=>{});// noop, all handled below via updateRedeemPromo
-
-// Update openGame to support tanks
-const _origOpenGame=openGame;
-window.openGame=function(g){
-  if(g==='tanks'){
-    currentGame=g;
-    document.getElementById('modalTitle').textContent='★ TANK BATTLE ★';
-    document.getElementById('modal').style.setProperty('--mc','#ff2d78');
-    document.getElementById('modalOverlay').classList.add('open');
-    ['canvasSection','mineSection','t2048Section','whackSection','asteroidsSection','tanksSection'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
-    document.getElementById('tanksSection').style.display='block';
-    initTanks();
-    return;
-  }
-  ['canvasSection','mineSection','t2048Section','whackSection','asteroidsSection','tanksSection'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
-  _origOpenGame(g);
-};
-
 // ═══ TANK BATTLE ═══
 let tankAnim=null,tankKeys={},tkState='wait',tkScore=0,tkLives=3,tkPlayer,tkEnemies,tkBullets,tkEBullets,tkParticles,tkWave=1;
 function stopTanks(){cancelAnimationFrame(tankAnim);tankAnim=null;}
@@ -1286,11 +1305,13 @@ function initTanks(){
 }
 
 // ── BOOT
-updateCoinUI();applyAllPurchases();
-document.getElementById('t2048Best').textContent=localStorage.getItem('ja_2best')||'0';
-if(localStorage.getItem('ja_godmode')==='1'){godMode=true;document.getElementById('godModeBanner').style.display='block';}
 GC['asteroids']='#ffd700';GT['asteroids']='★ ASTEROIDS ★';
 GC['tanks']='#ff2d78';GT['tanks']='★ TANK BATTLE ★';
+updateCoinUI();
+applyAllPurchases();   // apply non-style purchases (vip crown, dev features, unlocks)
+applyAllEquipped();    // apply equipped styles
+document.getElementById('t2048Best').textContent=localStorage.getItem('ja_2best')||'0';
+if(localStorage.getItem('ja_godmode')==='1'){godMode=true;document.getElementById('godModeBanner').style.display='block';}
 </script>
 </body>
 </html>
